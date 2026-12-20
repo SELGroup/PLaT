@@ -1,3 +1,12 @@
-*__pycache__*
+__pycache__/
+*.py[cod]
+*.egg-info/
+.cache/
+outputs/
 wandb/
-scripts/test_results/
+*.pt
+*.pth
+*.bin
+*.safetensors
+.DS_Store
+.venv/
