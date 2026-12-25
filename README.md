@@ -111,7 +111,8 @@ PLaT/
 │   ├── gpt2_gsm8k_k8.json       # GPT-2 GSM8K (PLaT-8)
 │   ├── llama1b_gsm8k_k8.json    # Llama-3.2-1B GSM8K (PLaT-8)
 │   ├── llama3b_gsm8k_k8.json    # Llama-3.2-3B GSM8K (PLaT-8)
-│   └── llama1b_openr1_k16.json  # Llama-3.2-1B OpenR1-Math (PLaT-16)
+│   ├── llama1b_openr1_k16.json  # Llama-3.2-1B OpenR1-Math (PLaT-16)
+│   └── llama1b_openr1_k32.json  # Llama-3.2-1B OpenR1-Math (PLaT-32)
 ├── scripts/
 │   ├── train.sh                 # Distributed training launcher
 │   └── eval.sh                  # Sampling / greedy evaluation launcher
@@ -157,13 +158,13 @@ Update `model_name_or_path` in `configs/*.json` if loading from a local model di
 
 ```bash
 # Train PLaT-8 with Llama-3.2-1B-Instruct on GSM8K-Aug
-NUM_GPUS=2 CONFIG_PATH=configs/llama1b_gsm8k_k8.json bash scripts/train.sh
+NUM_GPUS=1 CONFIG_PATH=configs/llama1b_gsm8k_k8.json bash scripts/train.sh
 
 # Train PLaT-8 with GPT-2 on GSM8K-Aug
-NUM_GPUS=2 CONFIG_PATH=configs/gpt2_gsm8k_k8.json bash scripts/train.sh
+NUM_GPUS=1 CONFIG_PATH=configs/gpt2_gsm8k_k8.json bash scripts/train.sh
 
 # Train PLaT-16 with Llama-3.2-1B-Instruct on OpenR1-Math
-NUM_GPUS=2 CONFIG_PATH=configs/llama1b_openr1_k16.json bash scripts/train.sh
+NUM_GPUS=1 CONFIG_PATH=configs/llama1b_openr1_k16.json bash scripts/train.sh
 ```
 
 Each saved checkpoint includes `plat_config.json`, which `eval.py` automatically restores so training and inference share identical segmentation and latent-state settings.

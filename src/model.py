@@ -911,6 +911,97 @@ class PLaTModel(torch.nn.Module):
         return pred_tokens, pred_text, position_top5, answer_matched.tolist()
 
     @torch.no_grad()
+    def _decode_from_state_fixed_lazy(
+        self,
+        state_latent_embd: torch.Tensor,
+        answer_prefix: str,
+        answer_started: Sequence[bool],
+        already_finished: Sequence[bool],
+        state_attention_mask: Optional[torch.LongTensor] = None,
+        temperature: float = 0.1,
+        top_k: int = 40,
+        top_p: float = 0.95,
+        do_sample: bool = True,
+        generator: Optional[torch.Generator] = None,
+    ):
+        batch_size = state_latent_embd.size(0)
+        model_dtype = next(self.decoder.parameters()).dtype
+        output = state_latent_embd
+        if self.model_args.decoder_path:
+            output = self.pj_in(output)
+        output = output.to(model_dtype)
+
+        finished = list(already_finished)
+        rejected = [False] * batch_size
+        matched = list(answer_started)
+        pred_tokens = [[] for _ in range(batch_size)]
+        position_top5 = [[] for _ in range(batch_size)]
+        decoder_past_key_values = None
+        decoder_attention_mask = state_attention_mask
+        normalized_prefix = answer_prefix.strip().lower()
+
+        for _ in range(self.fixed_token_count):
+            out = self.decoder(
+                inputs_embeds=output,
+                output_hidden_states=False,
+                attention_mask=decoder_attention_mask,
+                use_cache=True,
+                output_attentions=False,
+                past_key_values=decoder_past_key_values,
+            )
+            decoder_past_key_values = out.past_key_values
+            logits = out.logits[:, -1, :]
+            if self.model_args.decoder_path:
+                logits = self.pj_out(logits)
+            logits = logits[:, :self.planner.config.vocab_size - 1]
+            top5_indices = torch.topk(logits, k=5, dim=-1).indices
+            next_token_ids = self._sample_next_token(
+                logits=logits,
+                do_sample=do_sample,
+                temperature=temperature,
+                top_k=top_k,
+                top_p=top_p,
+                generator=generator,
+            )
+            sampled_ids = next_token_ids.tolist()
+            top_rows = top5_indices.tolist()
+            for batch_idx in range(batch_size):
+                if finished[batch_idx] or rejected[batch_idx]:
+                    continue
+                position_top5[batch_idx].append(
+                    [self.tokenizer.decode(tok) for tok in top_rows[batch_idx]]
+                )
+                pred_tokens[batch_idx].append(sampled_ids[batch_idx])
+                if sampled_ids[batch_idx] == self.tokenizer.eos_token_id:
+                    finished[batch_idx] = True
+                    continue
+                if not matched[batch_idx]:
+                    decoded = self.tokenizer.decode(
+                        pred_tokens[batch_idx], skip_special_tokens=True
+                    ).lstrip().lower()
+                    if decoded.startswith(normalized_prefix):
+                        matched[batch_idx] = True
+                    elif not normalized_prefix.startswith(decoded):
+                        rejected[batch_idx] = True
+            if all(done or reject for done, reject in zip(finished, rejected)):
+                break
+            output = self.get_embd(self.planner, self.model_name)(next_token_ids).unsqueeze(1).to(model_dtype)
+            if self.model_args.decoder_path:
+                output = self.pj_in(output)
+            output = output.to(model_dtype)
+            if decoder_attention_mask is not None:
+                decoder_attention_mask = self._extend_attention_mask(decoder_attention_mask)
+
+        pred_text = [self.tokenizer.decode(tokens, skip_special_tokens=True) for tokens in pred_tokens]
+        outcomes = [
+            "answer_continuation" if answer_started[row]
+            else "matched_prefix" if matched[row]
+            else "rejected_prefix_only"
+            for row in range(batch_size)
+        ]
+        return pred_tokens, pred_text, position_top5, outcomes
+
+    @torch.no_grad()
     def debug_teacher_forced_segments(
         self,
         encoder_input_ids: torch.LongTensor,
@@ -1150,7 +1241,27 @@ class PLaTModel(torch.nn.Module):
                     (int(sampling_seed) + state_idx * 1_000_003) % (2**63 - 1)
                 )
 
-            if fixed_mode:
+            probe_outcomes = ["full"] * batch_size
+            if fixed_mode and lazy_decode:
+                (
+                    state_pred_tokens,
+                    state_pred_text,
+                    state_position_top5,
+                    probe_outcomes,
+                ) = self._decode_from_state_fixed_lazy(
+                    decoder_prefix,
+                    answer_prefix=answer_prefix,
+                    answer_started=answer_started,
+                    already_finished=finished,
+                    state_attention_mask=decoder_prefix_mask,
+                    temperature=temperature,
+                    top_k=top_k,
+                    top_p=top_p,
+                    do_sample=do_sample,
+                    generator=state_generator,
+                )
+                state_is_answer = [False] * batch_size
+            elif fixed_mode:
                 state_pred_tokens, state_pred_text, state_position_top5 = self._decode_from_state(
                     decoder_prefix,
                     state_attention_mask=decoder_prefix_mask,
@@ -1198,7 +1309,8 @@ class PLaTModel(torch.nn.Module):
                 if finished[batch_idx]:
                     continue
                 state_text = state_pred_text[batch_idx].strip()
-                pred_tokens[batch_idx].extend(state_pred_tokens[batch_idx])
+                if probe_outcomes[batch_idx] != "rejected_prefix_only":
+                    pred_tokens[batch_idx].extend(state_pred_tokens[batch_idx])
                 if fixed_mode and not answer_started[batch_idx]:
                     answer_start = find_subsequence(
                         pred_tokens[batch_idx], answer_prefix_ids

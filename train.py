@@ -701,7 +701,7 @@ def train():
             inference_mode=False,
             r=model_args.lora_r,
             lora_alpha=model_args.lora_alpha,
-            lora_dropout=0.1,
+            lora_dropout=model_args.lora_dropout,
             target_modules=target_modules,
             init_lora_weights=True,
         )

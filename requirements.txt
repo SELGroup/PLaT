@@ -9,6 +9,7 @@ huggingface-hub==0.32.4
 numpy==2.2.6
 pandas==2.2.3
 sympy==1.14.0
+antlr4-python3-runtime==4.11.1
 tqdm==4.67.1
 PyYAML==6.0.2
 regex==2024.11.6

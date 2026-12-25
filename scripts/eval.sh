@@ -10,6 +10,7 @@ DATA_NAME=${DATA_NAME:-gsm8k}
 SAVE_DIR=${SAVE_DIR:-$ROOT_DIR/outputs/eval}
 MODE=${MODE:-sample}
 BATCH_SIZE=${BATCH_SIZE:-32}
+MODEL_MAX_LENGTH=${MODEL_MAX_LENGTH:-512}
 K=${K:-128}
 REPORT_KS=${REPORT_KS:-1,32,64,128}
 TEMPERATURE=${TEMPERATURE:-0.9}
@@ -17,12 +18,16 @@ TOP_K=${TOP_K:-0}
 TOP_P=${TOP_P:-1.0}
 EVAL_SEED=${EVAL_SEED:-123}
 LAZY_DECODE=${LAZY_DECODE:-False}
+INDEPENDENT_STATE_RNG=${INDEPENDENT_STATE_RNG:-False}
 SAMPLE_CHUNK_SIZE=${SAMPLE_CHUNK_SIZE:-1}
 MAX_TEST_SAMPLES=${MAX_TEST_SAMPLES:-}
 
 case "$MODE" in
   sample)
     DO_SAMPLE=True
+    if [[ "${LAZY_DECODE,,}" == "true" ]]; then
+      INDEPENDENT_STATE_RNG=True
+    fi
     ;;
   greedy)
     K=1
@@ -48,7 +53,7 @@ cd "$ROOT_DIR"
   --output_dir "$SAVE_DIR" \
   --ckpt_dir "$CKPT_DIR" \
   --batch_size "$BATCH_SIZE" \
-  --model_max_length 512 \
+  --model_max_length "$MODEL_MAX_LENGTH" \
   --lora_init \
   --bf16 \
   --seed "$EVAL_SEED" \
@@ -60,5 +65,6 @@ cd "$ROOT_DIR"
   --top_k "$TOP_K" \
   --top_p "$TOP_P" \
   --lazy_decode "$LAZY_DECODE" \
+  --independent_state_rng "$INDEPENDENT_STATE_RNG" \
   --sample_chunk_size "$SAMPLE_CHUNK_SIZE" \
   "${LIMIT_ARGS[@]}"
